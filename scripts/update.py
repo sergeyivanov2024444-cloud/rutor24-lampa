@@ -22,6 +22,13 @@ CATEGORIES = set("/kino /nashe_kino /nauchno_popularnoe /seriali /nashi_seriali 
 VIDEO = re.compile(r"\b(?:WEB[ -]?(?:DL(?:Rip)?|Rip|Cap|Mux)|(?:UHD[ -]?)?Blu[ -]?ray|(?:UHD[ -]?)?BD[ -]?(?:Rip|Remux)|DVD[ -]?(?:Rip|[59])|HDTV(?:Rip)?|HDRip|TVRip|SAT(?:Rip)?|CAMRip|TS|VHSRip|REMUX|(?:4320|2160|1080|720|576|480)[pi]|UHD|DVB|IPTVRip|BDMV|MKV|MP4|AVI|MPEG-TS)\b", re.I)
 NONVIDEO = re.compile(r"\b(?:RePack|APK|DEB|MSI|EXE|iOS|macOS|Windows|Linux|PS[345]|Nintendo Switch|Xbox|EPUB|FB2|PDF|DJVU|CB[ZR]|MOBI|AZW3|DOCX?)\b|\bPC\s*\|", re.I)
 KNOWN_VIDEO = set("/kino /nashe_kino /nauchno_popularnoe /seriali /nashi_seriali /tv /multiki /anime".split())
+COVER = re.compile(
+    r"https://(?:(?:www\.)?lostpix\.com/img/\d{4}-\d{2}/\d{2}/|"
+    r"i\d{1,4}\.imageban\.ru/out/\d{4}/\d{2}/\d{2}/|"
+    r"i\d{1,4}\.fastpic\.org/big/\d{4}/\d{4}/[0-9a-f]{2}/)"
+    r"[\w-]{4,120}\.(?:jpe?g|png|webp)",
+    re.I | re.ASCII,
+)
 
 
 class Node:
@@ -145,6 +152,74 @@ def detail_category(rid):
     return ""
 
 
+def release_cover(html):
+    details = next((node for node in Page(html).root.find("table") if node.attrs.get("id") == "details"), None)
+    if details is None:
+        raise ValueError("release details are missing")
+    # The description starts with the cover. Later images often show screenshots.
+    for cell in details.find("td"):
+        for item in cell.children:
+            if isinstance(item, str):
+                if clean(item):
+                    break
+                continue
+            if item.tag == "br":
+                continue
+            image = item if item.tag == "img" else next(item.find("img"), None) if item.tag in {"a", "center"} else None
+            url = image.attrs.get("src", "") if image is not None else ""
+            if COVER.fullmatch(url):
+                return url
+            break
+        if clean(cell.text()):
+            break
+    return ""
+
+
+def add_covers(rows, previous, now):
+    saved = {row["id"]: row for row in previous}
+    pending = []
+    for row in rows:
+        if row["category"] in {"/games", "/knigi"} or NONVIDEO.search(row["title"]):
+            continue
+        if row["category"] not in KNOWN_VIDEO and not VIDEO.search(row["title"]):
+            continue
+        old = saved.get(row["id"], {})
+        cover = old.get("cover", "")
+        if isinstance(cover, str) and COVER.fullmatch(cover):
+            row["cover"] = cover
+        try:
+            checked = datetime.fromisoformat(old.get("coverCheckedAt", ""))
+            if now - timedelta(hours=72 if row.get("cover") else 6) <= checked <= now:
+                row["coverCheckedAt"] = old["coverCheckedAt"]
+                continue
+        except (ValueError, TypeError):
+            pass
+        pending.append(row)
+
+    def find(row):
+        try:
+            html, _ = fetch("https://rutor.is/torrent/" + row["id"])
+            return release_cover(html)
+        except (OSError, ValueError):
+            try:
+                html, _ = fetch("https://rutor.info/torrent/" + row["id"])
+                return release_cover(html)
+            except (OSError, ValueError):
+                return None
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        for row, cover in zip(pending, pool.map(find, pending)):
+            if cover is not None:
+                if cover:
+                    row["cover"] = cover
+                row["coverCheckedAt"] = now.isoformat(timespec="seconds")
+    print(f"Covers prepared: {sum(bool(row.get('cover')) for row in rows)}; checked {len(pending)} release pages")
+
+
+def ranking_rows(rows):
+    return [{key: value for key, value in row.items() if key not in {"cover", "coverCheckedAt"}} for row in rows]
+
+
 def parse(html):
     sections = list(Page(html).root.find("h1", "h2", "h3", "table"))
     index = next(i for i, item in enumerate(sections) if item.tag != "table" and clean(item.text()) == HEADING)
@@ -210,18 +285,22 @@ def main():
         if args.fixture:
             return
         now = datetime.now(timezone.utc)
+        previous = {}
+        checked_at = now.isoformat(timespec="seconds")
         if args.output.exists():
             previous = json.loads(args.output.read_text())
             previous_stamp = datetime.fromisoformat(previous["sourceAt"])
             if stamp < previous_stamp:
                 print(f"Upstream source time {stamp.isoformat()}; previous {previous_stamp.isoformat()}")
-                if rows != previous["rows"]:
-                    print("Rutor returned a different, older ranking. Keeping the published snapshot.")
-                    return
+                if ranking_rows(rows) != ranking_rows(previous["rows"]):
+                    print("Rutor returned a different, older ranking. Keeping the ranking and refreshing its covers.")
+                    rows = ranking_rows(previous["rows"])
+                    checked_at = previous["fetchedAt"]
                 # Replicas can report a different age for the same table.
                 # Confirm the read without changing the time shown for the ranking.
                 stamp = previous_stamp
-        data = dict(schema=1, source=SOURCE, fetchedAt=now.isoformat(timespec="seconds"), sourceAt=stamp.isoformat(timespec="seconds"), rows=rows)
+        add_covers(rows, previous.get("rows", []), now)
+        data = dict(schema=1, source=SOURCE, fetchedAt=checked_at, sourceAt=stamp.isoformat(timespec="seconds"), rows=rows)
         tmp = args.output.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n")
         tmp.replace(args.output)

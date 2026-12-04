@@ -1,4 +1,4 @@
-/* Rutor · Топ 24 часа v0.7.1 cloud | Lampa */
+/* Rutor · Топ 24 часа v0.7.2 cloud | Lampa */
 (function () {
     'use strict';
 
@@ -9,6 +9,7 @@
     var FRESH = 180000;
     var STALE = 60 * 60000;
     var SNAPSHOT_KEY = 'rt24_cloud_snapshot_v1';
+    var COVER_URL = /^https:\/\/(?:(?:www\.)?lostpix\.com\/img\/\d{4}-\d{2}\/\d{2}\/|i\d{1,4}\.imageban\.ru\/out\/\d{4}\/\d{2}\/\d{2}\/|i\d{1,4}\.fastpic\.org\/big\/\d{4}\/\d{4}\/[0-9a-f]{2}\/)[\w-]{4,120}\.(?:jpe?g|png|webp)$/i;
     var lastRequest = 0;
     var failed = false;
     var cache, pending;
@@ -103,7 +104,8 @@
             ids.add(item.id);
             return Object.assign(row, {rank: item.rank, id: item.id, title: item.title, date: item.date,
                 size: item.size, peers: item.peers, seeds: item.seeds, category: category,
-                kind: row.nonvideo ? 'other' : classify(row, category, false), magnet: magnet, torrent: torrent});
+                kind: row.nonvideo ? 'other' : classify(row, category, false), magnet: magnet, torrent: torrent,
+                cover: typeof item.cover === 'string' && item.cover.length < 240 && COVER_URL.test(item.cover) ? item.cover : ''});
         });
         if (!rows.some(function (row) { return visible(row, 'all'); })) throw Error('В рейтинге нет видеозаписей.');
         return {rows: rows, at: at, fetchedAt: fetchedAt};
@@ -286,6 +288,31 @@
         return (row.kind !== 'other' && row.kind !== 'unknown') && (filter === 'all' || (filter === '4k' ? row.fourK : kind === filter));
     }
 
+    function releaseCover(row) {
+        return row.cover || releaseCovers[row.id] || '';
+    }
+
+    function textPoster(row) {
+        function escape(text) {
+            return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        }
+        var title = clean(row.names[0] || 'Видео');
+        var lines = title.match(/.{1,16}(?:\s|$)|.{1,16}/gu) || ['Видео'];
+        if (lines.length > 4) lines = lines.slice(0, 3).concat(lines[3].trim().slice(0, 15) + '…');
+        var label = row.kind === 'tv' ? 'СЕРИАЛ' : row.kind === 'movie' ? 'ФИЛЬМ' : 'ВИДЕО';
+        var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450" viewBox="0 0 300 450">' +
+            '<defs><linearGradient id="bg" x2="1" y2="1" gradientUnits="objectBoundingBox">' +
+            '<stop stop-color="#343960"/><stop offset="1" stop-color="#161b2c"/></linearGradient></defs>' +
+            '<rect width="300" height="450" fill="url(#bg)"/><path d="M25 354h250" stroke="#818ac0" opacity=".45"/>' +
+            '<g fill="#f3f4fd" font-family="sans-serif"><text x="25" y="46" font-size="16" letter-spacing="2">' + label + '</text>' +
+            '<text x="25" y="' + (323 - (lines.length - 1) * 32) + '" font-weight="700" font-size="25">' +
+            lines.map(function (line, i) {
+                return '<tspan x="25" dy="' + (i ? 32 : 0) + '">' + escape(line.trim()) + '</tspan>';
+            }).join('') + '</text><text x="25" y="390" font-size="20" fill="#b8c2e6">' +
+            (row.year || '') + '</text></g></svg>';
+        return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    }
+
     function node(tag, cls, value) {
         var element = document.createElement(tag);
         element.className = cls || '';
@@ -381,9 +408,10 @@
 
         function bindHomeCard(card, entry) {
             var shown = false;
+            card.getPosterPath = function () { return entry.poster || entry.placeholder; };
             function refresh() {
                 decorateNative(card);
-                if (shown && card.img) card.img.src = card.getPosterPath();
+                if (shown && card.img) card.img.src = entry.poster || entry.placeholder;
             }
             card.use({
                 onVisible: function () { shown = true; },
@@ -399,19 +427,16 @@
                             if (image.getAttribute('src') !== failed || !image.isConnected) return;
                             image.onerror = function () {
                                 image.onerror = null;
-                                if (entry.cover && image.getAttribute('src') !== entry.cover) {
-                                    image.onerror = function () {
-                                        image.onerror = null;
-                                        image.src = './img/img_broken.svg';
-                                    };
-                                    image.src = entry.cover;
-                                } else image.src = './img/img_broken.svg';
+                                image.src = entry.poster = entry.placeholder;
                             };
-                            image.src = url || entry.cover || './img/img_broken.svg';
+                            image.src = entry.poster = url && url !== failed ? url : entry.placeholder;
                         }
-                        if (/img_broken\.svg$/.test(failed || '')) return;
                         if (failed === entry.cover) {
-                            image.src = './img/img_broken.svg';
+                            entry.coverFailed = true;
+                            if (entry.tmdbPoster) {
+                                entry.poster = card.data.poster = entry.tmdbPoster;
+                                use(entry.tmdbPoster);
+                            } else use(entry.placeholder);
                             return;
                         }
                         backupPoster(L, entry).then(use);
@@ -573,7 +598,6 @@
             var selection, active, dead, busy, snapshot, generation = 0, timer;
             var restore = false, returnFocusPending = false, returnFocusTimer = 0, cardActivity = null;
             var posterJobs = new Map(), near = new Set(), inFlight = new Set(), frame = 0;
-            var placeholder = './img/img_broken.svg';
             var observer = window.IntersectionObserver ? new IntersectionObserver(function (changes) {
                 changes.forEach(function (change) {
                     var entry = posterJobs.get(change.target);
@@ -611,7 +635,7 @@
                             else near.delete(entry);
                         });
                     }
-                    while (inFlight.size < 2 && near.size) {
+                    while (inFlight.size < 4 && near.size) {
                         var entry = near.values().next().value;
                         near.delete(entry);
                         if (!entry.element.classList.contains('selector') || !posterJobs.delete(entry.element)) continue;
@@ -640,10 +664,13 @@
                         entry.image = loader;
                     } else {
                         loader.removeAttribute('src');
-                        if (!entry.triedBackup && entry.element.isConnected && !entry.discardPoster) {
+                        if (url === entry.cover) {
+                            entry.coverFailed = true;
+                            if (entry.tmdbPoster && entry.element.isConnected) enqueuePoster(entry, entry.tmdbPoster);
+                        } else if (!entry.triedBackup && entry.element.isConnected && !entry.discardPoster) {
                             entry.triedBackup = true;
                             backupPoster(L, entry).then(function (url) {
-                                var next = url && url !== entry.posterUrl ? url : entry.cover;
+                                var next = url && url !== entry.posterUrl && url !== entry.cover ? url : '';
                                 if (next && next !== entry.posterUrl && !dead && grid.contains(entry.element)) {
                                     enqueuePoster(entry, next);
                                 }
@@ -785,7 +812,7 @@
             }
 
             function makeCard(row) {
-                var cover = releaseCovers[row.id] || '';
+                var cover = releaseCover(row);
                 var data = {title: row.names[0] || 'Видео', release_date: row.year ? String(row.year) : '',
                     original_name: row.series || row.kind === 'tv' ? row.names[0] : undefined};
                 // The catalog retains its bounded image queue and grid navigation.
@@ -800,14 +827,15 @@
                 element.classList.add('rt24-card', 'card--loaded');
                 element.setAttribute('data-release', row.id);
                 image.alt = '';
-                image.src = placeholder;
+                image.src = textPoster(row);
                 element.querySelector('.card__title').textContent = data.title;
                 view.appendChild(node('span', 'rt24-rank', '№ ' + row.rank));
                 var entry = {row: row, element: element, image: image, checking: true, cover: cover, nativeCard: nativeCard};
                 entry.decorate = function (card) {
                     if (card.poster_path && /^\/[\w.-]+$/.test(card.poster_path)) {
-                        enqueuePoster(entry, L.Api.sources.tmdb.img(card.poster_path));
-                    } else if (!cover) {
+                        entry.tmdbPoster = L.Api.sources.tmdb.img(card.poster_path);
+                        if (!cover || entry.coverFailed) enqueuePoster(entry, entry.tmdbPoster);
+                    } else if (!cover || entry.coverFailed) {
                         backupPoster(L, entry).then(function (url) {
                             if (url && !dead && grid.contains(element)) enqueuePoster(entry, url);
                         });
@@ -977,12 +1005,12 @@
                     return visible(row, 'all') && !row.nonvideo;
                 }).slice(0, limit);
                 var results = rows.map(function (row) {
-                    var cover = releaseCovers[row.id] || '';
+                    var cover = releaseCover(row), placeholder = textPoster(row);
                     return {title: row.names[0] || row.title, release_date: row.year ? String(row.year) : '',
-                        source: 'tmdb', poster: cover, rt24Entry: {row: row, cover: cover}};
+                        source: 'tmdb', poster: cover || placeholder,
+                        rt24Entry: {row: row, cover: cover, placeholder: placeholder, poster: cover || placeholder}};
                 });
                 var index = 0;
-                var expired = false;
                 function worker() {
                     if (index >= rows.length) return Promise.resolve();
                     var result = results[index++];
@@ -990,12 +1018,13 @@
                     return lookup(L, entry.row).then(function (card) {
                         if (!card) return;
                         entry.card = card;
-                        entry.poster = card.poster_path ? L.Api.sources.tmdb.img(card.poster_path) : entry.cover;
+                        entry.tmdbPoster = card.poster_path ? L.Api.sources.tmdb.img(card.poster_path) : '';
+                        entry.poster = result.poster = (!entry.coverFailed && entry.cover) || entry.tmdbPoster || entry.placeholder;
                         Object.assign(result, card, {title: card.title || card.name,
                             release_date: card.release_date || card.first_air_date});
                         var refresh = homeUpdates.get(entry);
                         if (refresh) refresh();
-                        if (!card.poster_path && !entry.cover) return backupPoster(L, entry).then(function (url) {
+                        if (!entry.tmdbPoster && (!entry.cover || entry.coverFailed)) return backupPoster(L, entry).then(function (url) {
                             if (!url) return;
                             entry.poster = result.poster = url;
                             var update = homeUpdates.get(entry);
@@ -1003,16 +1032,8 @@
                         });
                     }).catch(function () {}).then(worker);
                 }
-                return new Promise(function (resolve) {
-                    var timer = setTimeout(finish, 2800);
-                    function finish() {
-                        if (expired) return;
-                        expired = true;
-                        clearTimeout(timer);
-                        resolve(results);
-                    }
-                    Promise.all([worker(), worker(), worker()]).then(finish);
-                });
+                for (var i = 0; i < 3; i++) worker();
+                return results;
             });
         }
 

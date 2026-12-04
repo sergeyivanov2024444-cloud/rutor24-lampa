@@ -20,6 +20,7 @@ function setup(options = {}) {
     const candidate = raw.rows[0];
     raw.rows[0] = {...candidate, id: '1114973', magnet: 'magnet:?xt=urn:btih:' + 'a'.repeat(40), category: '/nashi_seriali',
         title: 'Всё ещё женщина [01-04 из 04] (2026) WEB-DLRip 1080p'};
+    if (options.first) Object.assign(raw.rows[0], options.first);
     const clock = Date.parse(raw.fetchedAt) + 1000;
     class FixedDate extends Date { static now() { return clock; } }
     const win = {
@@ -97,25 +98,36 @@ test('series type and similar results do not select a homonymous work', () => {
         release_date: id + '-01-01'})), movie), null);
 });
 
-test('home retains the release and updates the same card after the render deadline', async () => {
+test('a prepared cover is shown immediately and survives delayed TMDB metadata', async () => {
     let resolveSearch;
-    const {home, scheduled} = setup({fakeTime: true, get(method, params, ok) {
+    const cover = 'https://i129.fastpic.org/big/2026/1202/32/dace7633946f.jpg';
+    const {home} = setup({fakeTime: true, first: {cover}, get(method, params, ok) {
         assert.equal(method, 'search/tv');
         assert.match(decodeURIComponent(params.query), /Всё ещё женщина/);
         resolveSearch = ok;
     }});
-    const pending = home.cards(1, 0);
-    await new Promise(resolve => setImmediate(resolve));
-    scheduled.find(timer => timer.ms === 2800).cb();
-    const [card] = await pending;
-    assert.match(card.poster, /^https:\/\/lostpix/);
+    const [card] = await home.cards(1, 0);
+    assert.equal(card.poster, cover);
     const entry = card.rt24Entry;
     assert.equal(entry.card, undefined);
     resolveSearch({results: [{id: 4242, name: 'Всё ещё женщина', original_name: 'Всё ещё женщина',
         first_air_date: '2026-11-17', poster_path: '/correct.jpg'}]});
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(card.rt24Entry, entry);
+    assert.equal(card.poster, cover);
     assert.equal(entry.row.id, '1114973');
     assert.equal(card.poster_path, '/correct.jpg');
     assert.equal(entry.card.id, 4242);
+});
+
+test('a release with no trusted artwork has a title and year without waiting for TMDB', async () => {
+    const {home} = setup({fakeTime: true, first: {
+        id: '99888771', title: 'Одесса & море [S01] (2022) WEB-DL 1080p',
+        cover: 'https://unrelated.example/fake.jpg'
+    }, get() {}});
+    const [card] = await home.cards(1, 0);
+    assert.match(card.poster, /^data:image\/svg\+xml/);
+    const svg = decodeURIComponent(card.poster.split(',')[1]);
+    assert.match(svg, /Одесса &amp; море/);
+    assert.match(svg, /2022/);
 });
