@@ -1,4 +1,4 @@
-/* Rutor · Топ 24 часа v0.7.5 cloud | Lampa */
+/* Rutor · Топ 24 часа v0.7.6 cloud | Lampa */
 (function () {
     'use strict';
 
@@ -107,7 +107,8 @@
             return Object.assign(row, {rank: item.rank, id: item.id, title: item.title, date: item.date,
                 size: item.size, peers: item.peers, seeds: item.seeds, category: category,
                 kind: row.nonvideo ? 'other' : classify(row, category, false), magnet: magnet, torrent: torrent,
-                cover: typeof item.cover === 'string' && item.cover.length < 240 && COVER_URL.test(item.cover) ? item.cover : ''});
+                cover: typeof item.cover === 'string' && item.cover.length < 240 && COVER_URL.test(item.cover) ? item.cover : '',
+                coverKinopoisk: typeof item.coverKinopoisk === 'string' && /^\d{1,10}$/.test(item.coverKinopoisk) ? item.coverKinopoisk : ''});
         });
         if (!rows.some(function (row) { return visible(row, 'all'); })) throw Error('В рейтинге нет видеозаписей.');
         return {rows: rows, at: at, fetchedAt: fetchedAt};
@@ -292,8 +293,18 @@
 
     function releaseCover(row) {
         var kinopoisk = releaseKinopoisk[row.id];
-        if (kinopoisk) return 'https://st.kp.yandex.net/images/film_iphone/iphone360_' + kinopoisk + '.jpg';
+        if (kinopoisk) return kinopoiskCover(kinopoisk);
         return row.cover || releaseCovers[row.id] || '';
+    }
+
+    function kinopoiskCover(id) {
+        return id ? 'https://st.kp.yandex.net/images/film_iphone/iphone360_' + id + '.jpg' : '';
+    }
+
+    function nextReleasePoster(entry) {
+        return [entry.cover, entry.releaseBackup, entry.tmdbPoster].find(function (url) {
+            return url && !entry.failedPosters.has(url);
+        });
     }
 
     function textPoster(row) {
@@ -423,27 +434,22 @@
                 onCreate: function () {
                     var image = this.img;
                     if (!image) return;
-                    image.onerror = function () {
-                        image.onerror = null;
+                    image.onerror = function recover() {
                         clearTimeout(card.img_timer);
                         var failed = image.getAttribute('src');
-                        function use(url) {
-                            if (image.getAttribute('src') !== failed || !image.isConnected) return;
-                            image.onerror = function () {
-                                image.onerror = null;
-                                image.src = entry.poster = entry.placeholder;
-                            };
-                            image.src = entry.poster = url && url !== failed ? url : entry.placeholder;
-                        }
-                        if (failed === entry.cover) {
-                            entry.coverFailed = true;
-                            if (entry.tmdbPoster) {
-                                entry.poster = card.data.poster = entry.tmdbPoster;
-                                use(entry.tmdbPoster);
-                            } else use(entry.placeholder);
+                        if (!failed || failed === entry.placeholder) {
+                            image.onerror = null;
                             return;
                         }
-                        backupPoster(L, entry).then(use);
+                        entry.failedPosters.add(failed);
+                        function use(url) {
+                            if (image.getAttribute('src') !== failed || !image.isConnected) return;
+                            image.onerror = recover;
+                            image.src = entry.poster = url && !entry.failedPosters.has(url) ? url : entry.placeholder;
+                        }
+                        var next = nextReleasePoster(entry);
+                        if (next || !entry.card) use(next);
+                        else backupPoster(L, entry).then(use);
                     };
                 }
             });
@@ -668,18 +674,8 @@
                         entry.image = loader;
                     } else {
                         loader.removeAttribute('src');
-                        if (url === entry.cover) {
-                            entry.coverFailed = true;
-                            if (entry.tmdbPoster && entry.element.isConnected) enqueuePoster(entry, entry.tmdbPoster);
-                        } else if (!entry.triedBackup && entry.element.isConnected && !entry.discardPoster) {
-                            entry.triedBackup = true;
-                            backupPoster(L, entry).then(function (url) {
-                                var next = url && url !== entry.posterUrl && url !== entry.cover ? url : '';
-                                if (next && next !== entry.posterUrl && !dead && grid.contains(entry.element)) {
-                                    enqueuePoster(entry, next);
-                                }
-                            });
-                        }
+                        entry.failedPosters.add(url);
+                        requestPoster(entry);
                     }
                     schedulePosters();
                 }
@@ -688,6 +684,20 @@
                 loader.onload = function () { finish(true); };
                 loader.onerror = entry.cancelPoster;
                 loader.src = url;
+            }
+
+            function requestPoster(entry) {
+                if (dead || entry.discardPoster || !grid.contains(entry.element)) return;
+                var next = nextReleasePoster(entry);
+                if (next) {
+                    if (next !== entry.posterUrl) enqueuePoster(entry, next);
+                } else if (entry.card && !entry.triedBackup) {
+                    entry.triedBackup = true;
+                    backupPoster(L, entry).then(function (url) {
+                        if (!dead && !entry.discardPoster && grid.contains(entry.element) &&
+                            url && !entry.failedPosters.has(url)) enqueuePoster(entry, url);
+                    });
+                }
             }
 
             function focus(target, keepScroll) {
@@ -816,7 +826,8 @@
             }
 
             function makeCard(row) {
-                var cover = releaseCover(row);
+                var releaseBackup = kinopoiskCover(row.coverKinopoisk);
+                var cover = releaseCover(row) || releaseBackup;
                 var data = {title: row.names[0] || 'Видео', release_date: row.year ? String(row.year) : '',
                     original_name: row.series || row.kind === 'tv' ? row.names[0] : undefined};
                 // The catalog retains its bounded image queue and grid navigation.
@@ -834,21 +845,18 @@
                 image.src = textPoster(row);
                 element.querySelector('.card__title').textContent = data.title;
                 view.appendChild(node('span', 'rt24-rank', '№ ' + row.rank));
-                var entry = {row: row, element: element, image: image, checking: true, cover: cover, nativeCard: nativeCard};
+                var entry = {row: row, element: element, image: image, checking: true, cover: cover,
+                    releaseBackup: releaseBackup, failedPosters: new Set(), nativeCard: nativeCard};
                 entry.decorate = function (card) {
                     if (card.poster_path && /^\/[\w.-]+$/.test(card.poster_path)) {
                         entry.tmdbPoster = L.Api.sources.tmdb.img(card.poster_path);
-                        if (!cover || entry.coverFailed) enqueuePoster(entry, entry.tmdbPoster);
-                    } else if (!cover || entry.coverFailed) {
-                        backupPoster(L, entry).then(function (url) {
-                            if (url && !dead && grid.contains(element)) enqueuePoster(entry, url);
-                        });
                     }
                     if (nativeCard) {
                         Object.assign(data, card, {title: card.title || card.name,
                             release_date: card.release_date || card.first_air_date});
                         decorateNative(nativeCard);
                     }
+                    requestPoster(entry);
                 };
                 if (cover) enqueuePoster(entry, cover);
                 bind(element, function () {
@@ -1009,10 +1017,12 @@
                     return visible(row, 'all') && !row.nonvideo;
                 }).slice(0, limit);
                 var results = rows.map(function (row) {
-                    var cover = releaseCover(row), placeholder = textPoster(row);
+                    var releaseBackup = kinopoiskCover(row.coverKinopoisk);
+                    var cover = releaseCover(row) || releaseBackup, placeholder = textPoster(row);
                     return {title: row.names[0] || row.title, release_date: row.year ? String(row.year) : '',
                         source: 'tmdb', poster: cover || placeholder,
-                        rt24Entry: {row: row, cover: cover, placeholder: placeholder, poster: cover || placeholder}};
+                        rt24Entry: {row: row, cover: cover, releaseBackup: releaseBackup,
+                            failedPosters: new Set(), placeholder: placeholder, poster: cover || placeholder}};
                 });
                 var index = 0;
                 function worker() {
@@ -1023,13 +1033,14 @@
                         if (!card) return;
                         entry.card = card;
                         entry.tmdbPoster = card.poster_path ? L.Api.sources.tmdb.img(card.poster_path) : '';
-                        entry.poster = result.poster = (!entry.coverFailed && entry.cover) || entry.tmdbPoster || entry.placeholder;
+                        var next = nextReleasePoster(entry);
+                        entry.poster = result.poster = next || entry.placeholder;
                         Object.assign(result, card, {title: card.title || card.name,
                             release_date: card.release_date || card.first_air_date});
                         var refresh = homeUpdates.get(entry);
                         if (refresh) refresh();
-                        if (!entry.tmdbPoster && (!entry.cover || entry.coverFailed)) return backupPoster(L, entry).then(function (url) {
-                            if (!url) return;
+                        if (!next) return backupPoster(L, entry).then(function (url) {
+                            if (!url || entry.failedPosters.has(url)) return;
                             entry.poster = result.poster = url;
                             var update = homeUpdates.get(entry);
                             if (update) update();
@@ -1062,7 +1073,8 @@
     }
 
     if (window.__RUTOR24_TEST__) window.__RUTOR24_TEST__.api = {
-        validateSnapshot: validateSnapshot, classify: classify, describe: describe, pickMatch: pickMatch, lookup: lookup, visible: visible, getTop: getTop, register: register
+        validateSnapshot: validateSnapshot, classify: classify, describe: describe, pickMatch: pickMatch, lookup: lookup,
+        visible: visible, getTop: getTop, register: register, nextReleasePoster: nextReleasePoster
     };
     if (window.Lampa) {
         if (window.appready) register(window.Lampa);

@@ -152,10 +152,15 @@ def detail_category(rid):
     return ""
 
 
-def release_cover(html):
+def release_details(html):
     details = next((node for node in Page(html).root.find("table") if node.attrs.get("id") == "details"), None)
     if details is None:
         raise ValueError("release details are missing")
+    return details
+
+
+def release_cover(html):
+    details = release_details(html)
     # The description starts with the cover. Later images often show screenshots.
     for cell in details.find("td"):
         for item in cell.children:
@@ -175,6 +180,27 @@ def release_cover(html):
     return ""
 
 
+def release_kinopoisk_id(html):
+    ids = set()
+    for node in release_details(html).find("a", "img"):
+        try:
+            url = urlsplit(node.attrs.get("href" if node.tag == "a" else "src") or "")
+        except ValueError:
+            continue
+        if url.scheme not in {"http", "https"} or url.username or url.password:
+            continue
+        if url.hostname == "rating.kinopoisk.ru" and node.tag == "img":
+            match = re.fullmatch(r"/(\d{1,10})\.gif", url.path)
+        elif url.hostname in {"kinopoisk.ru", "www.kinopoisk.ru"}:
+            pattern = r"/rating/(\d{1,10})\.gif" if node.tag == "img" else r"/(?:series|film)(?:/film)?/(\d{1,10})/?"
+            match = re.fullmatch(pattern, url.path)
+        else:
+            continue
+        if match:
+            ids.add(match[1])
+    return next(iter(ids)) if len(ids) == 1 else ""
+
+
 def add_covers(rows, previous, now):
     saved = {row["id"]: row for row in previous}
     pending = []
@@ -187,10 +213,14 @@ def add_covers(rows, previous, now):
         cover = old.get("cover", "")
         if isinstance(cover, str) and COVER.fullmatch(cover):
             row["cover"] = cover
+        kinopoisk = old.get("coverKinopoisk", "")
+        if isinstance(kinopoisk, str) and re.fullmatch(r"\d{1,10}", kinopoisk):
+            row["coverKinopoisk"] = kinopoisk
         try:
             checked = datetime.fromisoformat(old.get("coverCheckedAt", ""))
-            if now - timedelta(hours=72 if row.get("cover") else 6) <= checked <= now:
+            if "coverKinopoisk" in old and now - timedelta(hours=72 if row.get("cover") else 6) <= checked <= now:
                 row["coverCheckedAt"] = old["coverCheckedAt"]
+                row.setdefault("coverKinopoisk", "")
                 continue
         except (ValueError, TypeError):
             pass
@@ -199,25 +229,27 @@ def add_covers(rows, previous, now):
     def find(row):
         try:
             html, _ = fetch("https://rutor.is/torrent/" + row["id"])
-            return release_cover(html)
+            return release_cover(html), release_kinopoisk_id(html)
         except (OSError, ValueError):
             try:
                 html, _ = fetch("https://rutor.info/torrent/" + row["id"])
-                return release_cover(html)
+                return release_cover(html), release_kinopoisk_id(html)
             except (OSError, ValueError):
                 return None
 
     with ThreadPoolExecutor(max_workers=5) as pool:
-        for row, cover in zip(pending, pool.map(find, pending)):
-            if cover is not None:
+        for row, artwork in zip(pending, pool.map(find, pending)):
+            if artwork is not None:
+                cover, kinopoisk = artwork
                 if cover:
                     row["cover"] = cover
+                row["coverKinopoisk"] = kinopoisk
                 row["coverCheckedAt"] = now.isoformat(timespec="seconds")
     print(f"Covers prepared: {sum(bool(row.get('cover')) for row in rows)}; checked {len(pending)} release pages")
 
 
 def ranking_rows(rows):
-    return [{key: value for key, value in row.items() if key not in {"cover", "coverCheckedAt"}} for row in rows]
+    return [{key: value for key, value in row.items() if key not in {"cover", "coverKinopoisk", "coverCheckedAt"}} for row in rows]
 
 
 def parse(html):

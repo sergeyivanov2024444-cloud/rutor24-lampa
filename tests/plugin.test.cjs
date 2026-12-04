@@ -144,3 +144,16 @@ test('confirmed Odessa releases use the same verified poster before their releas
         assert.equal(card.poster, cover);
     }
 });
+
+test('a failed release image falls back to the Kinopoisk ID on that release before TMDB', async () => {
+    const cover = 'https://lostpix.com/img/2026-11/12/mzla9dhclbd8kjep0fvcj6act.jpg';
+    const {api, home} = setup({fakeTime: true, first: {id: '1114154', cover, coverKinopoisk: '12643436'}, get() {}});
+    const [card] = await home.cards(1, 0);
+    const entry = card.rt24Entry;
+    entry.tmdbPoster = 'https://example.test/tmdb.jpg';
+    assert.equal(api.nextReleasePoster(entry), cover);
+    entry.failedPosters.add(cover);
+    assert.equal(api.nextReleasePoster(entry), 'https://st.kp.yandex.net/images/film_iphone/iphone360_12643436.jpg');
+    entry.failedPosters.add(entry.releaseBackup);
+    assert.equal(api.nextReleasePoster(entry), entry.tmdbPoster);
+});

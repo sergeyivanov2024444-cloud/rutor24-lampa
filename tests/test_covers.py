@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-from scripts.update import add_covers, ranking_rows, release_cover
+from scripts.update import add_covers, ranking_rows, release_cover, release_kinopoisk_id
 
 
 class ReleaseCoverTest(unittest.TestCase):
@@ -17,7 +17,7 @@ class ReleaseCoverTest(unittest.TestCase):
 
     def test_caches_cover_by_release_id_and_keeps_it_during_outage(self):
         row = dict(id="1", title="Одесса (2022) WEB-DL 1080p", category="/nashi_seriali")
-        previous = [dict(row, cover=self.cover, coverCheckedAt="2026-12-03T11:00:00+00:00")]
+        previous = [dict(row, cover=self.cover, coverKinopoisk="4853493", coverCheckedAt="2026-12-03T11:00:00+00:00")]
         with patch("scripts.update.fetch", side_effect=OSError) as fetch:
             add_covers([row], previous, datetime(2026, 12, 4, tzinfo=timezone.utc))
             self.assertEqual(row["cover"], self.cover)
@@ -26,6 +26,14 @@ class ReleaseCoverTest(unittest.TestCase):
             self.assertEqual(row["cover"], self.cover)
             self.assertEqual(fetch.call_count, 2)
         self.assertEqual(ranking_rows([row]), ranking_rows(previous))
+
+    def test_reads_only_a_consistent_kinopoisk_id_from_the_release_details(self):
+        source = '<a href="https://kinopoisk.ru/film/film/12643436">Карточка</a>'
+        badge = '<img src="https://rating.kinopoisk.ru/12643436.gif">'
+        wrapper = '<table id="details"><tr><td>{}</td></tr></table>'
+        self.assertEqual(release_kinopoisk_id(wrapper.format(source + badge)), "12643436")
+        conflicting = '<a href="https://www.kinopoisk.ru/series/4853493/">Другая карточка</a>'
+        self.assertEqual(release_kinopoisk_id(wrapper.format(source + conflicting)), "")
 
 
 if __name__ == "__main__":
