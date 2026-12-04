@@ -1,4 +1,4 @@
-/* Rutor · Топ 24 часа v0.7.3 cloud | Lampa */
+/* Rutor · Топ 24 часа v0.7.4 cloud | Lampa */
 (function () {
     'use strict';
 
@@ -294,6 +294,12 @@
         var kinopoisk = releaseKinopoisk[row.id];
         if (kinopoisk) return 'https://st.kp.yandex.net/images/film_iphone/iphone360_' + kinopoisk + '.jpg';
         return row.cover || releaseCovers[row.id] || '';
+    }
+
+    function nextPoster(entry, shared) {
+        var candidates = [shared, entry.tmdbPoster, entry.cover];
+        if (releaseKinopoisk[entry.row.id]) candidates.unshift(entry.cover);
+        return candidates.find(function (url) { return url && !entry.failedPosters.has(url); });
     }
 
     function textPoster(row) {
@@ -602,6 +608,7 @@
             var selection, active, dead, busy, snapshot, generation = 0, timer;
             var restore = false, returnFocusPending = false, returnFocusTimer = 0, cardActivity = null;
             var posterJobs = new Map(), near = new Set(), inFlight = new Set(), frame = 0;
+            var loadedByTitle = new Map();
             var observer = window.IntersectionObserver ? new IntersectionObserver(function (changes) {
                 changes.forEach(function (change) {
                     var entry = posterJobs.get(change.target);
@@ -666,20 +673,12 @@
                         loader.alt = '';
                         entry.image.replaceWith(loader);
                         entry.image = loader;
+                        entry.loadedPoster = url;
+                        rememberPoster(entry);
                     } else {
                         loader.removeAttribute('src');
-                        if (url === entry.cover) {
-                            entry.coverFailed = true;
-                            if (entry.tmdbPoster && entry.element.isConnected) enqueuePoster(entry, entry.tmdbPoster);
-                        } else if (!entry.triedBackup && entry.element.isConnected && !entry.discardPoster) {
-                            entry.triedBackup = true;
-                            backupPoster(L, entry).then(function (url) {
-                                var next = url && url !== entry.posterUrl && url !== entry.cover ? url : '';
-                                if (next && next !== entry.posterUrl && !dead && grid.contains(entry.element)) {
-                                    enqueuePoster(entry, next);
-                                }
-                            });
-                        }
+                        entry.failedPosters.add(url);
+                        pickPoster(entry);
                     }
                     schedulePosters();
                 }
@@ -688,6 +687,28 @@
                 loader.onload = function () { finish(true); };
                 loader.onerror = entry.cancelPoster;
                 loader.src = url;
+            }
+
+            function rememberPoster(entry) {
+                if (!entry.titleKey || !entry.loadedPoster || loadedByTitle.has(entry.titleKey)) return;
+                loadedByTitle.set(entry.titleKey, entry.loadedPoster);
+                cards.forEach(function (other) {
+                    if (other !== entry && other.titleKey === entry.titleKey) pickPoster(other);
+                });
+            }
+
+            function pickPoster(entry) {
+                if (dead || entry.discardPoster || entry.loadedPoster || !grid.contains(entry.element)) return;
+                var url = nextPoster(entry, loadedByTitle.get(entry.titleKey));
+                if (url) {
+                    if (url !== entry.posterUrl) enqueuePoster(entry, url);
+                } else if (entry.card && !entry.triedBackup) {
+                    entry.triedBackup = true;
+                    backupPoster(L, entry).then(function (backup) {
+                        if (!dead && !entry.discardPoster && !entry.loadedPoster && grid.contains(entry.element) &&
+                            backup && !entry.failedPosters.has(backup)) enqueuePoster(entry, backup);
+                    });
+                }
             }
 
             function focus(target, keepScroll) {
@@ -834,21 +855,20 @@
                 image.src = textPoster(row);
                 element.querySelector('.card__title').textContent = data.title;
                 view.appendChild(node('span', 'rt24-rank', '№ ' + row.rank));
-                var entry = {row: row, element: element, image: image, checking: true, cover: cover, nativeCard: nativeCard};
+                var entry = {row: row, element: element, image: image, checking: true, cover: cover,
+                    failedPosters: new Set(), nativeCard: nativeCard};
                 entry.decorate = function (card) {
+                    entry.titleKey = card.media_type + ':' + card.id;
                     if (card.poster_path && /^\/[\w.-]+$/.test(card.poster_path)) {
                         entry.tmdbPoster = L.Api.sources.tmdb.img(card.poster_path);
-                        if (!cover || entry.coverFailed) enqueuePoster(entry, entry.tmdbPoster);
-                    } else if (!cover || entry.coverFailed) {
-                        backupPoster(L, entry).then(function (url) {
-                            if (url && !dead && grid.contains(element)) enqueuePoster(entry, url);
-                        });
                     }
                     if (nativeCard) {
                         Object.assign(data, card, {title: card.title || card.name,
                             release_date: card.release_date || card.first_air_date});
                         decorateNative(nativeCard);
                     }
+                    rememberPoster(entry);
+                    pickPoster(entry);
                 };
                 if (cover) enqueuePoster(entry, cover);
                 bind(element, function () {
@@ -1062,7 +1082,8 @@
     }
 
     if (window.__RUTOR24_TEST__) window.__RUTOR24_TEST__.api = {
-        validateSnapshot: validateSnapshot, classify: classify, describe: describe, pickMatch: pickMatch, lookup: lookup, visible: visible, getTop: getTop, register: register
+        validateSnapshot: validateSnapshot, classify: classify, describe: describe, pickMatch: pickMatch, lookup: lookup,
+        visible: visible, getTop: getTop, register: register, nextPoster: nextPoster
     };
     if (window.Lampa) {
         if (window.appready) register(window.Lampa);

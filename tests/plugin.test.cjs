@@ -144,3 +144,15 @@ test('confirmed Odessa releases use the same verified poster before their releas
         assert.equal(card.poster, cover);
     }
 });
+
+test('a duplicate can reuse a successful poster and still try both other sources after errors', () => {
+    const {api} = setup();
+    const entry = {row: {id: '1113200'}, cover: 'release.jpg', tmdbPoster: 'tmdb.jpg', failedPosters: new Set()};
+    assert.equal(api.nextPoster(entry, 'shared.jpg'), 'shared.jpg');
+    entry.failedPosters.add('shared.jpg');
+    assert.equal(api.nextPoster(entry, 'shared.jpg'), 'tmdb.jpg');
+    entry.failedPosters.add('tmdb.jpg');
+    assert.equal(api.nextPoster(entry, 'shared.jpg'), 'release.jpg');
+    entry.failedPosters.add('release.jpg');
+    assert.equal(api.nextPoster(entry, 'shared.jpg'), undefined);
+});
