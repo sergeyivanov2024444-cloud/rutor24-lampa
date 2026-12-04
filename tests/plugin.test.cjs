@@ -15,7 +15,8 @@ function setup(options = {}) {
         createElement() { return {}; }
     };
     const raw = JSON.parse(readFileSync(require.resolve('../site/rating.json'), 'utf8'));
-    raw.rows = raw.rows.filter((row, index) => index === 0 || row.id !== "1114973");
+    raw.rows = raw.rows.filter((row, index) =>
+        index === 0 || (row.id !== "1114973" && row.id !== options.first?.id));
     raw.rows.forEach((row, index) => { row.rank = index + 1; });
     const candidate = raw.rows[0];
     raw.rows[0] = {...candidate, id: '1114973', magnet: 'magnet:?xt=urn:btih:' + 'a'.repeat(40), category: '/nashi_seriali',
@@ -130,4 +131,16 @@ test('a release with no trusted artwork has a title and year without waiting for
     const svg = decodeURIComponent(card.poster.split(',')[1]);
     assert.match(svg, /Одесса &amp; море/);
     assert.match(svg, /2022/);
+});
+
+test('confirmed Odessa releases use the same verified poster before their release-host link', async () => {
+    const cover = 'https://st.kp.yandex.net/images/film_iphone/iphone360_4853493.jpg';
+    for (const id of ['1116870', '1116871', '1116894']) {
+        const {home} = setup({fakeTime: true, first: {
+            id, title: 'Одесса [S01] (2022) WEB-DL 1080p',
+            cover: 'https://lostpix.com/img/2026-11/30/smzvt72uhgc1x1rck6dxopl4m.jpg'
+        }, get() {}});
+        const [card] = await home.cards(1, 0);
+        assert.equal(card.poster, cover);
+    }
 });

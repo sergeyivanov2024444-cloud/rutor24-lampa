@@ -1,4 +1,4 @@
-/* Rutor · Топ 24 часа v0.7.2 cloud | Lampa */
+/* Rutor · Топ 24 часа v0.7.3 cloud | Lampa */
 (function () {
     'use strict';
 
@@ -19,6 +19,8 @@
         '1114973': 'https://lostpix.com/img/2026-11/17/l18koxbtctjpn3k8vmpzabu26.jpg',
         '1114966': 'https://lostpix.com/img/2026-11/17/6z8bta06khagkxgmg05yt5p2q.jpg'
     };
+    // These release pages all identify the same series by its Kinopoisk ID.
+    var releaseKinopoisk = {'1116870': '4853493', '1116871': '4853493', '1116894': '4853493'};
     var releaseImdb = {
         '1114919': 'tt34549572', '1114538': 'tt23112594', '1114943': 'tt35889803',
         '1114959': 'tt42206645', '1114960': 'tt29256561'
@@ -289,6 +291,8 @@
     }
 
     function releaseCover(row) {
+        var kinopoisk = releaseKinopoisk[row.id];
+        if (kinopoisk) return 'https://st.kp.yandex.net/images/film_iphone/iphone360_' + kinopoisk + '.jpg';
         return row.cover || releaseCovers[row.id] || '';
     }
 
