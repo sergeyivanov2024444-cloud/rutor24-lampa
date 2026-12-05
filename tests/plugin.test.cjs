@@ -20,14 +20,15 @@ function setup(options = {}) {
     raw.rows.forEach((row, index) => { row.rank = index + 1; });
     const candidate = raw.rows[0];
     raw.rows[0] = {...candidate, id: '1114973', magnet: 'magnet:?xt=urn:btih:' + 'a'.repeat(40), category: '/nashi_seriali',
-        cover: '', coverKinopoisk: '',
+        cover: '', coverKinopoisk: '', cachedCover: '',
         title: 'Всё ещё женщина [01-04 из 04] (2026) WEB-DLRip 1080p'};
     if (options.first) Object.assign(raw.rows[0], options.first);
     const clock = Date.parse(raw.fetchedAt) + 1000;
     class FixedDate extends Date { static now() { return clock; } }
     const win = {
         __RUTOR24_TEST__: testApi,
-        localStorage: {getItem() { return null; }, setItem() {}}
+        localStorage: {getItem() { return null; }, setItem() {}},
+        ...options.window
     };
     function jquery(el) {
         return Object.assign(el, {
@@ -167,4 +168,40 @@ test('a verified catalog match is available when the release has no Kinopoisk li
     card.rt24Entry.failedPosters.add(cover);
     assert.equal(api.nextReleasePoster(card.rt24Entry),
         'https://st.kp.yandex.net/images/film_iphone/iphone360_15352505.jpg');
+});
+
+test('a verified thumbnail is pinned to its release and can be reopened without fetching again', async () => {
+    const cachedCover = '1116979-0123456789abcdef.jpg';
+    const url = 'https://example.test/posters/' + cachedCover;
+    const records = new Map();
+    const store = {
+        async match(key) { return records.get(key); },
+        async put(key, value) { records.set(key, value); },
+        async keys() { return [...records.keys()]; }
+    };
+    const blob = {size: 100};
+    const response = {ok: true, headers: {get: () => 'image/jpeg'},
+        clone: () => response, async blob() { return blob; }};
+    let requests = 0;
+    const window = {
+        caches: {async open() { return store; }},
+        async fetch() { requests++; return response; },
+        FileReader: class {
+            readAsDataURL(value) {
+                assert.equal(value, blob);
+                this.result = 'data:image/jpeg;base64,abc';
+                this.onload();
+            }
+        }
+    };
+    const options = {fakeTime: true, first: {id: '1116979', cachedCover}, get() {}, window};
+    const first = setup(options);
+    const [card] = await first.home.cards(1, 0);
+    assert.equal(card.poster, url);
+    assert.equal(await first.api.cachedPosterData(url), 'data:image/jpeg;base64,abc');
+    const restarted = setup(options);
+    assert.equal(await restarted.api.cachedPosterData(url), 'data:image/jpeg;base64,abc');
+    assert.equal(requests, 1);
+    const unrelated = setup({...options, first: {id: '1116978', cachedCover}});
+    assert.notEqual((await unrelated.home.cards(1, 0))[0].poster, url);
 });

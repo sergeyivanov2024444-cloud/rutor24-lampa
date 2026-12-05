@@ -43,6 +43,19 @@ jobs:
         env:
           PAGES_BASE: ${{ steps.pages.outputs.base_url }}
         run: python3 scripts/build_pages.py
+      - uses: actions/cache/restore@v4
+        with:
+          path: .poster-cache
+          key: rutor-posters-v1-${{ github.run_id }}
+          restore-keys: rutor-posters-v1-
+      - name: Prepare cached thumbnails
+        run: |
+          python3 -m pip install 'Pillow==11.3.0'
+          python3 scripts/cache_posters.py
+      - uses: actions/cache/save@v4
+        with:
+          path: .poster-cache
+          key: rutor-posters-v1-${{ github.run_id }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

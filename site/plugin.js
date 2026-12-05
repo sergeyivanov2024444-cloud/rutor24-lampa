@@ -1,4 +1,4 @@
-/* Rutor · Топ 24 часа v0.7.7 cloud | Lampa */
+/* Rutor · Топ 24 часа v0.7.8 cloud | Lampa */
 (function () {
     'use strict';
 
@@ -22,7 +22,9 @@
     // These release pages all identify the same series by its Kinopoisk ID.
     var releaseKinopoisk = {'1116870': '4853493', '1116871': '4853493', '1116894': '4853493'};
     // Verified against the release's title, year and cast when it omits the catalog link.
-    var releaseKinopoiskFallback = {'1116877': '4853493', '1116979': '15352505'};
+    var releaseKinopoiskFallback = {
+        '1116877': '4853493', '1116979': '15352505', '1117599': '4853493', '1114873': '10434169'
+    };
     var releaseImdb = {
         '1114919': 'tt34549572', '1114538': 'tt23112594', '1114943': 'tt35889803',
         '1114959': 'tt42206645', '1114960': 'tt29256561'
@@ -38,6 +40,7 @@
     var script = document.currentScript;
     var publishedRatingURL = ''; /* Replaced in the Pages artifact. */
     var ratingURL = publishedRatingURL || (script && script.src ? new URL('rating.json', script.src).href : '');
+    var posterRequests = new Map();
     var filters = [['all', 'Всё видео'], ['movie', 'Фильмы'], ['tv', 'Сериалы'], ['4k', '4K']];
 
     function clean(value) {
@@ -110,6 +113,9 @@
                 size: item.size, peers: item.peers, seeds: item.seeds, category: category,
                 kind: row.nonvideo ? 'other' : classify(row, category, false), magnet: magnet, torrent: torrent,
                 cover: typeof item.cover === 'string' && item.cover.length < 240 && COVER_URL.test(item.cover) ? item.cover : '',
+                cachedCover: ratingURL && typeof item.cachedCover === 'string' &&
+                    new RegExp('^' + item.id + '-[a-f0-9]{16}\\.jpg$').test(item.cachedCover) ?
+                    new URL('posters/' + item.cachedCover, ratingURL).href : '',
                 coverKinopoisk: typeof item.coverKinopoisk === 'string' && /^\d{1,10}$/.test(item.coverKinopoisk) ? item.coverKinopoisk : ''});
         });
         if (!rows.some(function (row) { return visible(row, 'all'); })) throw Error('В рейтинге нет видеозаписей.');
@@ -293,6 +299,43 @@
         return (row.kind !== 'other' && row.kind !== 'unknown') && (filter === 'all' || (filter === '4k' ? row.fourK : kind === filter));
     }
 
+    function cachedPosterData(url) {
+        if (!window.caches || !window.fetch || !window.FileReader || !ratingURL ||
+            !url.startsWith(new URL('posters/', ratingURL).href)) return null;
+        if (posterRequests.has(url)) return posterRequests.get(url);
+        var request = window.caches.open('rt24-posters-v1').then(function (store) {
+            return store.match(url).then(function (hit) {
+                if (hit) return hit.blob();
+                return window.fetch(url, {credentials: 'omit'}).then(function (response) {
+                    if (!response.ok || (response.headers.get('Content-Type') || '').split(';')[0] !== 'image/jpeg') {
+                        throw Error('Poster unavailable');
+                    }
+                    var copy = response.clone();
+                    return response.blob().then(function (blob) {
+                        if (blob.size > 200000 || !blob.size) throw Error('Invalid thumbnail');
+                        store.put(url, copy).then(function () {
+                            return store.keys().then(function (keys) {
+                                return Promise.all(keys.slice(0, Math.max(0, keys.length - 120)).map(function (key) {
+                                    return store.delete(key);
+                                }));
+                            });
+                        }).catch(function () {});
+                        return blob;
+                    });
+                });
+            });
+        }).then(function (blob) {
+            return new Promise(function (resolve, reject) {
+                var reader = new window.FileReader();
+                reader.onload = function () { resolve(reader.result); };
+                reader.onerror = reject;
+                reader.readAsDataURL(blob);
+            });
+        }).catch(function () { return ''; }).finally(function () { posterRequests.delete(url); });
+        posterRequests.set(url, request);
+        return request;
+    }
+
     function releaseCover(row) {
         var kinopoisk = releaseKinopoisk[row.id];
         if (kinopoisk) return kinopoiskCover(kinopoisk);
@@ -308,7 +351,7 @@
     }
 
     function nextReleasePoster(entry) {
-        return [entry.cover, entry.releaseBackup, entry.tmdbPoster].find(function (url) {
+        return [entry.row.cachedCover, entry.cover, entry.releaseBackup, entry.tmdbPoster].find(function (url) {
             return url && !entry.failedPosters.has(url);
         });
     }
@@ -430,12 +473,25 @@
         function bindHomeCard(card, entry) {
             var shown = false;
             card.getPosterPath = function () { return entry.poster || entry.placeholder; };
+            function displayPoster(url) {
+                var pending = cachedPosterData(url);
+                if (!pending) {
+                    card.img.src = url;
+                    return;
+                }
+                pending.then(function (data) {
+                    if (homeUpdates.has(entry) && entry.poster === url && card.img) card.img.src = data || url;
+                });
+            }
             function refresh() {
                 decorateNative(card);
-                if (shown && card.img) card.img.src = entry.poster || entry.placeholder;
+                if (shown && card.img) displayPoster(entry.poster || entry.placeholder);
             }
             card.use({
-                onVisible: function () { shown = true; },
+                onVisible: function () {
+                    shown = true;
+                    if (card.img && entry.poster) displayPoster(entry.poster);
+                },
                 onDestroy: function () { homeUpdates.delete(entry); },
                 onCreate: function () {
                     var image = this.img;
@@ -447,11 +503,12 @@
                             image.onerror = null;
                             return;
                         }
-                        entry.failedPosters.add(failed);
+                        entry.failedPosters.add(failed.startsWith('data:image/jpeg') ? entry.poster : failed);
                         function use(url) {
                             if (image.getAttribute('src') !== failed || !image.isConnected) return;
                             image.onerror = recover;
-                            image.src = entry.poster = url && !entry.failedPosters.has(url) ? url : entry.placeholder;
+                            entry.poster = url && !entry.failedPosters.has(url) ? url : entry.placeholder;
+                            displayPoster(entry.poster);
                         }
                         var next = nextReleasePoster(entry);
                         if (next || !entry.card) use(next);
@@ -689,7 +746,11 @@
                 timeout = setTimeout(entry.cancelPoster, 8500);
                 loader.onload = function () { finish(true); };
                 loader.onerror = entry.cancelPoster;
-                loader.src = url;
+                var cached = cachedPosterData(url);
+                if (!cached) loader.src = url;
+                else cached.then(function (data) {
+                    if (entry.cancelPoster && inFlight.has(entry) && entry.posterUrl === url) loader.src = data || url;
+                });
             }
 
             function requestPoster(entry) {
@@ -864,7 +925,7 @@
                     }
                     requestPoster(entry);
                 };
-                if (cover) enqueuePoster(entry, cover);
+                if (row.cachedCover || cover) enqueuePoster(entry, row.cachedCover || cover);
                 bind(element, function () {
                     if (!canOpen()) return;
                     selection = element;
@@ -1026,9 +1087,9 @@
                     var releaseBackup = releaseBackupCover(row);
                     var cover = releaseCover(row) || releaseBackup, placeholder = textPoster(row);
                     return {title: row.names[0] || row.title, release_date: row.year ? String(row.year) : '',
-                        source: 'tmdb', poster: cover || placeholder,
+                        source: 'tmdb', poster: row.cachedCover || cover || placeholder,
                         rt24Entry: {row: row, cover: cover, releaseBackup: releaseBackup,
-                            failedPosters: new Set(), placeholder: placeholder, poster: cover || placeholder}};
+                            failedPosters: new Set(), placeholder: placeholder, poster: row.cachedCover || cover || placeholder}};
                 });
                 var index = 0;
                 function worker() {
@@ -1080,7 +1141,8 @@
 
     if (window.__RUTOR24_TEST__) window.__RUTOR24_TEST__.api = {
         validateSnapshot: validateSnapshot, classify: classify, describe: describe, pickMatch: pickMatch, lookup: lookup,
-        visible: visible, getTop: getTop, register: register, nextReleasePoster: nextReleasePoster
+        visible: visible, getTop: getTop, register: register, nextReleasePoster: nextReleasePoster,
+        cachedPosterData: cachedPosterData
     };
     if (window.Lampa) {
         if (window.appready) register(window.Lampa);
