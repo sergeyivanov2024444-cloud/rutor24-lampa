@@ -1,4 +1,4 @@
-/* Rutor · Топ 24 часа v0.7.12 cloud | Lampa */
+/* Rutor · Топ 24 часа v0.7.13 cloud | Lampa */
 (function () {
     'use strict';
 
@@ -423,7 +423,7 @@
             '@media(max-width:700px){.category-full.rt24-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}' +
             '@media(max-width:420px){.category-full.rt24-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}' +
             '.rt24-rank{position:absolute;right:.55em;top:.55em;background:rgba(0,0,0,.75);color:#fff;border-radius:.45em;padding:.2em .42em;font-size:.84em}' +
-            '.rt24-release-card .card__quality{display:none}' +
+            '.rt24-release-card .card__quality{display:none}.rt24-card .card-watched{z-index:2}' +
             '.rt24-quality{position:absolute;left:.45em;right:.45em;bottom:2.55em;display:flex;flex-wrap:wrap;gap:.22em;pointer-events:none;z-index:1}' +
             '.rt24-quality span{padding:.26em .4em;border-radius:.32em;background:rgba(15,18,24,.88);color:#fff;font-size:.73em;font-weight:700;line-height:1;white-space:nowrap}' +
             '.rt24-detail{line-height:1.45;overflow-wrap:anywhere}.rt24-detail p{margin:0 0 .65em}' +
@@ -976,7 +976,14 @@
                     }
                     if (nativeCard) {
                         Object.assign(data, card, {title: card.title || card.name,
+                            original_title: card.original_title || card.original_name || data.original_title,
                             release_date: card.release_date || card.first_air_date});
+                        // Register after matching, so focus never asks for a timetable without a catalogue ID.
+                        var watched = L.Maker.map('Card').Watched;
+                        if (card.media_type === 'tv' && card.id && watched) {
+                            nativeCard.use(watched);
+                            watched.onCreate.call(nativeCard);
+                        }
                         decorateNative(nativeCard);
                     }
                     updateWatchMark(entry);
