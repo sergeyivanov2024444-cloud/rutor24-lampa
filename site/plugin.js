@@ -1,4 +1,4 @@
-/* Rutor · Топ 24 часа v0.7.10 cloud | Lampa */
+/* Rutor · Топ 24 часа v0.7.11 cloud | Lampa */
 (function () {
     'use strict';
 
@@ -892,6 +892,31 @@
                 schedulePosters();
             }
 
+            function updateWatchMark(entry) {
+                if (!entry.card || !L.Favorite || !L.Favorite.check) return;
+                var status = L.Favorite.check(entry.card);
+                var mark = ['look', 'viewed', 'scheduled', 'continued', 'thrown'].find(function (type) {
+                    return status[type];
+                });
+                if (!mark) {
+                    if (entry.watchMark) entry.watchMark.remove();
+                    entry.watchMark = null;
+                    return;
+                }
+                if (!entry.watchMark) {
+                    entry.watchMark = node('div', 'card__marker');
+                    entry.watchMark.appendChild(node('span'));
+                    entry.element.querySelector('.card__view').appendChild(entry.watchMark);
+                }
+                entry.watchMark.className = 'card__marker card__marker--' + mark;
+                entry.watchMark.firstChild.textContent = L.Lang.translate('title_' + mark);
+            }
+
+            function onWatchMarkChange(event) {
+                if (event.target === 'favorite') cards.forEach(updateWatchMark);
+            }
+            if (L.Listener) L.Listener.follow('state:changed', onWatchMarkChange);
+
             function makeCard(row) {
                 var releaseBackup = releaseBackupCover(row);
                 var cover = releaseCover(row) || releaseBackup;
@@ -899,7 +924,7 @@
                     original_name: row.series || row.kind === 'tv' ? row.names[0] : undefined};
                 // The catalog retains its bounded image queue and grid navigation.
                 var nativeCard = L.Maker && L.Maker.make('Card', data, function (mask) {
-                    return mask.only('Card', 'Icons', 'Ratting', 'Release', 'Style', 'Favorite');
+                    return mask.only('Card', 'Icons', 'Ratting', 'Release', 'Style');
                 });
                 if (nativeCard) nativeCard.create();
                 var element = nativeCard ? nativeCard.render(true) : L.Template.js('card');
@@ -923,6 +948,7 @@
                             release_date: card.release_date || card.first_air_date});
                         decorateNative(nativeCard);
                     }
+                    updateWatchMark(entry);
                     requestPoster(entry);
                 };
                 if (row.cachedCover || cover) enqueuePoster(entry, row.cachedCover || cover);
@@ -1062,6 +1088,7 @@
                 this.pause();
                 dead = true;
                 clearTimeout(returnFocusTimer);
+                if (L.Listener && L.Listener.remove) L.Listener.remove('state:changed', onWatchMarkChange);
                 if (L.Activity && L.Activity.listener) L.Activity.listener.remove('backward', restoreFromLateFull);
                 clearCards();
                 scroll.destroy();
