@@ -980,7 +980,7 @@
                             release_date: card.release_date || card.first_air_date});
                         // Register after matching, so focus never asks for a timetable without a catalogue ID.
                         var watched = L.Maker.map('Card').Watched;
-                        if (card.media_type === 'tv' && card.id && watched) {
+                        if ((card.media_type === 'tv' || card.media_type === 'movie') && card.id && watched) {
                             nativeCard.use(watched);
                             watched.onCreate.call(nativeCard);
                         }
