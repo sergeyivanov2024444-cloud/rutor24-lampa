@@ -1,4 +1,4 @@
-/* Rutor · Топ 24 часа v0.7.9 cloud | Lampa */
+/* Rutor · Топ 24 часа v0.7.10 cloud | Lampa */
 (function () {
     'use strict';
 
@@ -899,7 +899,7 @@
                     original_name: row.series || row.kind === 'tv' ? row.names[0] : undefined};
                 // The catalog retains its bounded image queue and grid navigation.
                 var nativeCard = L.Maker && L.Maker.make('Card', data, function (mask) {
-                    return mask.only('Card', 'Icons', 'Ratting', 'Release', 'Style');
+                    return mask.only('Card', 'Icons', 'Ratting', 'Release', 'Style', 'Favorite');
                 });
                 if (nativeCard) nativeCard.create();
                 var element = nativeCard ? nativeCard.render(true) : L.Template.js('card');
