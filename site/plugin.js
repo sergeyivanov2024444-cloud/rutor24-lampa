@@ -1,4 +1,4 @@
-/* Rutor · Топ 24 часа v0.7.11 cloud | Lampa */
+/* Rutor · Топ 24 часа v0.7.12 cloud | Lampa */
 (function () {
     'use strict';
 
@@ -61,8 +61,20 @@
         var audio = /\b(?:FLAC|MP3|APE|WAV|AAC|M4A|ALAC|OGG|OPUS|DSD)\b/i.test(tail);
         var publication = /\b(?:EPUB|FB2|PDF|DJVU|CB[ZR]|MOBI|AZW3|DOCX?)\b/i.test(tail);
         var visual = Boolean(format || /\b(?:4320|2160|1080|720|576|480)[pi]\b|\b(?:UHD|DVB|IPTVRip|WEB-Cap|WEBMux|BDMV|MKV|MP4|AVI|MPEG-TS)\b/i.test(tail));
-        var quality = clean([format && format[0], (tail.match(/\b(?:4320|2160|1080|720|576|480)[pi]\b|\b(?:[48]K|UHD)\b/gi) || []).join(' '),
-            (tail.match(/\b(?:HDR(?:\s?10\+?)?|HLG|Dolby\s+Vision(?:\s+(?:Profile\s+|P)\d+)?|DV|HEVC|AVC|AV1|x26[45]|IMAX|SDR|3D)(?![\w+])/gi) || []).join(' ')].filter(Boolean).join(' · '));
+        var resolution = /\b(4320|2160|1080|720|576|480)([piр])(?![\w])/i.exec(tail);
+        var fourK = Boolean(resolution && resolution[1] === '2160' || /\b(?:4K|UHD)\b/i.test(tail));
+        var sizeBadge = /\b8K\b/i.test(tail) || resolution && resolution[1] === '4320' ? '8K' :
+            fourK ? '4K' : resolution ? resolution[1] + resolution[2].toLowerCase().replace('р', 'p') : '';
+        var ranges = tail.match(/\b(?:HDR(?:[ -]?10(?:[ ]?\+|[ -]?Plus)?)?|HLG|Dolby[ ._-]+Vision|DoVi|DV|SDR)(?![\w])/gi) || [];
+        var badges = Array.from(new Set(ranges.map(function (range) {
+            var label = range.toUpperCase().replace(/[ ._-]/g, '');
+            if (label === 'DOVI' || label === 'DOLBYVISION') return 'DV';
+            return label.replace('PLUS', '+');
+        })));
+        if (badges.includes('HDR10') || badges.includes('HDR10+')) badges = badges.filter(function (badge) { return badge !== 'HDR'; });
+        if (sizeBadge || format) badges.unshift(sizeBadge || format[0].toUpperCase());
+        var quality = clean([format && format[0], (tail.match(/\b(?:4320|2160|1080|720|576|480)[piр](?![\w])|\b(?:[48]K|UHD)\b/gi) || []).join(' '),
+            (tail.match(/\b(?:HDR(?:[ -]?10(?:[ ]?\+|[ -]?Plus)?)?|HLG|(?:Dolby[ ._-]+Vision|DoVi|DV)(?:\s+(?:Profile\s+|P)\d+)?|HEVC|AVC|AV1|x26[45]|IMAX|SDR|3D)(?![\w])/gi) || []).join(' ')].filter(Boolean).join(' · '));
         var sound = tail.match(/(?:HD\s?rezka(?: Studio)?|WinMedia|Red Head Sound|MovieDalen|LostFilm|NewStudio|Кубик в Кубе|Продубляж|Дубляж|Jaskier|Субтитры|Русский|Английский|Украинский|Японский|Корейский)/gi) || [];
         tail.split('|').slice(1).forEach(function (tag) {
             tag = clean(tag);
@@ -72,7 +84,7 @@
             names: names.filter(Boolean), year: year ? Number(year[1]) : 0,
             endYear: year && year[2] ? Number(year[2]) : 0,
             series: series, visual: visual, nonvideo: program || publication || (audio && !visual),
-            quality: quality, fourK: /\b(?:2160[pi]?|4K|UHD)\b/i.test(tail), sound: sound.join(', ')
+            quality: quality, badges: badges, fourK: fourK, sound: sound.join(', ')
         };
     }
 
@@ -384,6 +396,18 @@
         return element;
     }
 
+    function addQualityBadges(element, view, row) {
+        element.classList.add('rt24-release-card');
+        if (!row.badges.length) return;
+        var group = node('div', 'rt24-quality');
+        row.badges.forEach(function (value) {
+            var badge = node('span', '', value);
+            if (value === 'DV') badge.title = 'Dolby Vision';
+            group.appendChild(badge);
+        });
+        view.appendChild(group);
+    }
+
     function register(L) {
         if (window.__rutor24v2) return;
         var icon = '<svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="18" cy="18" r="13"/><path d="M18 9v10l6 4"/></svg>';
@@ -399,6 +423,9 @@
             '@media(max-width:700px){.category-full.rt24-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}' +
             '@media(max-width:420px){.category-full.rt24-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}' +
             '.rt24-rank{position:absolute;right:.55em;top:.55em;background:rgba(0,0,0,.75);color:#fff;border-radius:.45em;padding:.2em .42em;font-size:.84em}' +
+            '.rt24-release-card .card__quality{display:none}' +
+            '.rt24-quality{position:absolute;left:.45em;right:.45em;bottom:2.55em;display:flex;flex-wrap:wrap;gap:.22em;pointer-events:none;z-index:1}' +
+            '.rt24-quality span{padding:.26em .4em;border-radius:.32em;background:rgba(15,18,24,.88);color:#fff;font-size:.73em;font-weight:700;line-height:1;white-space:nowrap}' +
             '.rt24-detail{line-height:1.45;overflow-wrap:anywhere}.rt24-detail p{margin:0 0 .65em}' +
             '.rt24-release-screen{padding:1.5em 2em 3em;box-sizing:border-box;min-height:100%}' +
             '.rt24-release-title{font-size:1.8em;line-height:1.25;margin:0 0 .4em;overflow-wrap:anywhere}' +
@@ -494,6 +521,9 @@
                 },
                 onDestroy: function () { homeUpdates.delete(entry); },
                 onCreate: function () {
+                    var element = this.render(true);
+                    var view = element.querySelector('.card__view');
+                    if (view) addQualityBadges(element, view, entry.row);
                     var image = this.img;
                     if (!image) return;
                     image.onerror = function recover() {
@@ -937,6 +967,7 @@
                 image.src = textPoster(row);
                 element.querySelector('.card__title').textContent = data.title;
                 view.appendChild(node('span', 'rt24-rank', '№ ' + row.rank));
+                addQualityBadges(element, view, row);
                 var entry = {row: row, element: element, image: image, checking: true, cover: cover,
                     releaseBackup: releaseBackup, failedPosters: new Set(), nativeCard: nativeCard};
                 entry.decorate = function (card) {

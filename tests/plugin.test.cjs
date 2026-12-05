@@ -205,3 +205,18 @@ test('a verified thumbnail is pinned to its release and can be reopened without 
     const unrelated = setup({...options, first: {id: '1116978', cachedCover}});
     assert.notEqual((await unrelated.home.cards(1, 0))[0].poster, url);
 });
+
+test('quality badges use only the individual release and keep explicit HDR formats distinct', async () => {
+    const {api, home} = setup({fakeTime: true, first: {
+        title: 'Любыми средствами (2026) UHD WEB-DL 2160p | 4K | HDR10+ | Dolby Vision P8'
+    }, get() {}});
+    const [card] = await home.cards(1, 0);
+    assert.deepEqual(Array.from(card.rt24Entry.row.badges), ['4K', 'HDR10+', 'DV']);
+    assert.match(card.rt24Entry.row.quality, /Dolby Vision P8/);
+    const badges = title => Array.from(api.describe(title).badges);
+    assert.deepEqual(badges('Айда! [S01] (2026) WEBRip 2160p | 4K | SDR'), ['4K', 'SDR']);
+    assert.deepEqual(badges('Фильм (2026) HDRip | Dolby Atmos'), ['HDRIP']);
+    assert.deepEqual(badges('Сериал [S01] (2026) WEB-DL 1080р'), ['1080p']);
+    assert.deepEqual(badges('Dolby Vision (2026)'), []);
+    assert.deepEqual(badges('Фильм (2026) WEB-DL 2160p | HDR | HDR10 | HLG | DoVi'), ['4K', 'HDR10', 'HLG', 'DV']);
+});
