@@ -1,4 +1,4 @@
-/* Rutor · Топ 24 часа v0.7.6 cloud | Lampa */
+/* Rutor · Топ 24 часа v0.7.7 cloud | Lampa */
 (function () {
     'use strict';
 
@@ -21,6 +21,8 @@
     };
     // These release pages all identify the same series by its Kinopoisk ID.
     var releaseKinopoisk = {'1116870': '4853493', '1116871': '4853493', '1116894': '4853493'};
+    // Verified against the release's title, year and cast when it omits the catalog link.
+    var releaseKinopoiskFallback = {'1116877': '4853493', '1116979': '15352505'};
     var releaseImdb = {
         '1114919': 'tt34549572', '1114538': 'tt23112594', '1114943': 'tt35889803',
         '1114959': 'tt42206645', '1114960': 'tt29256561'
@@ -299,6 +301,10 @@
 
     function kinopoiskCover(id) {
         return id ? 'https://st.kp.yandex.net/images/film_iphone/iphone360_' + id + '.jpg' : '';
+    }
+
+    function releaseBackupCover(row) {
+        return kinopoiskCover(row.coverKinopoisk || releaseKinopoiskFallback[row.id]);
     }
 
     function nextReleasePoster(entry) {
@@ -826,7 +832,7 @@
             }
 
             function makeCard(row) {
-                var releaseBackup = kinopoiskCover(row.coverKinopoisk);
+                var releaseBackup = releaseBackupCover(row);
                 var cover = releaseCover(row) || releaseBackup;
                 var data = {title: row.names[0] || 'Видео', release_date: row.year ? String(row.year) : '',
                     original_name: row.series || row.kind === 'tv' ? row.names[0] : undefined};
@@ -1017,7 +1023,7 @@
                     return visible(row, 'all') && !row.nonvideo;
                 }).slice(0, limit);
                 var results = rows.map(function (row) {
-                    var releaseBackup = kinopoiskCover(row.coverKinopoisk);
+                    var releaseBackup = releaseBackupCover(row);
                     var cover = releaseCover(row) || releaseBackup, placeholder = textPoster(row);
                     return {title: row.names[0] || row.title, release_date: row.year ? String(row.year) : '',
                         source: 'tmdb', poster: cover || placeholder,

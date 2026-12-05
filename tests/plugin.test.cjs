@@ -157,3 +157,13 @@ test('a failed release image falls back to the Kinopoisk ID on that release befo
     entry.failedPosters.add(entry.releaseBackup);
     assert.equal(api.nextReleasePoster(entry), entry.tmdbPoster);
 });
+
+test('a verified catalog match is available when the release has no Kinopoisk link', async () => {
+    const cover = 'https://lostpix.com/img/2026-11/30/1olz2dhtcmu9bc7bucw02dfcq.jpg';
+    const {api, home} = setup({fakeTime: true, first: {id: '1116979', cover}, get() {}});
+    const [card] = await home.cards(1, 0);
+    assert.equal(card.poster, cover);
+    card.rt24Entry.failedPosters.add(cover);
+    assert.equal(api.nextReleasePoster(card.rt24Entry),
+        'https://st.kp.yandex.net/images/film_iphone/iphone360_15352505.jpg');
+});
