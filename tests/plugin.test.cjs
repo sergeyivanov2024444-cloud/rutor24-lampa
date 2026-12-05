@@ -20,6 +20,7 @@ function setup(options = {}) {
     raw.rows.forEach((row, index) => { row.rank = index + 1; });
     const candidate = raw.rows[0];
     raw.rows[0] = {...candidate, id: '1114973', magnet: 'magnet:?xt=urn:btih:' + 'a'.repeat(40), category: '/nashi_seriali',
+        cover: '', coverKinopoisk: '',
         title: 'Всё ещё женщина [01-04 из 04] (2026) WEB-DLRip 1080p'};
     if (options.first) Object.assign(raw.rows[0], options.first);
     const clock = Date.parse(raw.fetchedAt) + 1000;
