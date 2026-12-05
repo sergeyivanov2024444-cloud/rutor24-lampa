@@ -1,4 +1,4 @@
-/* Rutor · Топ 24 часа v0.7.8 cloud | Lampa */
+/* Rutor · Топ 24 часа v0.7.9 cloud | Lampa */
 (function () {
     'use strict';
 
@@ -394,7 +394,7 @@
             '.rt24-button.rt24-on{background:#eac46f;color:#221b10}.rt24-button.focus{outline:.15em solid #fff}' +
             '.rt24-status{min-height:2em;padding:0 1.75em;color:#e0d9cc;font-size:.9em}' +
             '.category-full.rt24-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1.15em .55em;padding:0 1.35em 1.2em;align-items:start}' +
-            '.rt24-grid .card{width:100%;min-width:0;margin:0;padding:0;box-sizing:border-box}.rt24-grid .card__img{object-fit:contain}' +
+            '.rt24-grid .card{width:100%;min-width:0;margin:0;padding:0;box-sizing:border-box}.rt24-grid .card__img{object-fit:cover}' +
             '.rt24-grid .card__title{overflow-wrap:anywhere}.rt24-grid .card__view{padding-bottom:150%}' +
             '@media(max-width:700px){.category-full.rt24-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}' +
             '@media(max-width:420px){.category-full.rt24-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}' +
