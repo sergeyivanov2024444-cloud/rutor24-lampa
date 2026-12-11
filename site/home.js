@@ -375,3 +375,11 @@
         }, 250);
     }
 })();
+
+// Additional live-TV module; the main home page remains usable if it is unavailable.
+(function () {
+    var script = document.createElement('script');
+    script.src = 'https://sergeyivanov2024444-cloud.github.io/rutor24-lampa/live.js';
+    script.async = true;
+    document.head.appendChild(script);
+})();

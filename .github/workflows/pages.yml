@@ -26,6 +26,8 @@ jobs:
         run: |
           node --test tests/*.test.cjs
           python3 -m unittest discover -s tests
+      - name: Refresh the free TV guide (keep last copy on failure)
+        run: python3 scripts/build_live_tv.py || true
       - name: Fetch and validate the official daily table
         run: python3 scripts/update.py
       - name: Keep last successful snapshot in the repository

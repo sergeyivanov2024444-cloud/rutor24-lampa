@@ -12,7 +12,7 @@ if url.scheme != "https" or not url.hostname or url.username or url.password or 
 
 src, dest = Path("site"), Path("dist")
 dest.mkdir(exist_ok=True)
-for name in (".nojekyll", "index.html", "home.js", "rating.json"):
+for name in (".nojekyll", "index.html", "home.js", "rating.json", "live.js", "live-tv.json"):
     shutil.copyfile(src / name, dest / name)
 plugin = (src / "plugin.js").read_text()
 marker = "var publishedRatingURL = '';"
